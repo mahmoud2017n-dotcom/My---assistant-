@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1e293b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<title>المساعد الشخصي</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--tx:#f1f5f9;--mut:#94a3b8;--ac:#38bdf8}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--tx);min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;gap:8px;padding:10px;background:var(--card);flex-wrap:wrap;align-items:center}
+select,button,input{font:inherit;border-radius:10px;border:1px solid #334155;background:#0b1220;color:var(--tx);padding:8px 10px}
+button{cursor:pointer;background:var(--ac);color:#04121f;border:0;font-weight:600}
+button.sec{background:#334155;color:var(--tx)}
+main{flex:1;display:flex;flex-direction:column;max-width:720px;width:100%;margin:0 auto;padding:10px;gap:10px}
+.stage{display:flex;flex-direction:column;align-items:center;gap:4px}
+.avatar{width:120px;height:184px}
+.avatar .mouth{transform-origin:center;transform-box:fill-box}
+.speaking .mouth{animation:talk .25s infinite alternate}
+.speaking svg{animation:bob .5s infinite alternate ease-in-out}
+.listening .ring{stroke:#f43f5e;animation:pulse 1s infinite}
+@keyframes talk{from{transform:scaleY(.3)}to{transform:scaleY(1.6)}}
+@keyframes bob{to{transform:translateY(-3px)}}
+@keyframes pulse{50%{opacity:.3}}
+#pname{color:var(--mut);font-size:14px}
+#log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;min-height:120px;max-height:30vh}
+.m{padding:9px 12px;border-radius:14px;max-width:88%;line-height:1.6;white-space:pre-wrap}
+.u{background:#334155;align-self:flex-start}
+.a{background:#0c4a6e;align-self:flex-end}
+.bar{display:flex;gap:6px}
+.bar input{flex:1;min-width:0}
+.mic{width:52px;font-size:20px}
+.mic.rec{background:#f43f5e}
+.tabs{display:flex;gap:6px}
+.tabs button{flex:1;padding:8px 4px}
+.panel{background:var(--card);border-radius:12px;padding:10px;display:none;max-height:42vh;overflow:auto}
+.panel.on{display:block}
+.item{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid #334155;align-items:center}
+.item .grow{flex:1}
+.item small{color:var(--mut);display:block}
+.item.done .grow{text-decoration:line-through;opacity:.55}
+.chk{background:none;font-size:22px;padding:0 4px;line-height:1}
+.x{background:#7f1d1d;color:#fff;padding:4px 9px}
+.hint{color:var(--mut);font-size:13px}
+.form label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:7px 0}
+.form input[type=color]{padding:0;width:52px;height:34px}
+.form input[type=text],.form select{flex:1;max-width:60%}
+.row{display:flex;gap:6px;margin-top:10px}
+.row button{flex:1}
+</style>
+</head>
+<body>
+<header>
+  <select id="lang"></select>
+  <select id="persona"></select>
+  <button class="sec" id="notifBtn"></button>
+</header>
+<main>
+  <div class="stage"><div id="av" class="avatar"></div><div id="pname"></div></div>
+  <div id="log"></div>
+  <div class="bar">
+    <button class="mic" id="mic">🎤</button>
+    <input id="txt" autocomplete="off">
+    <button id="send"></button>
+  </div>
+  <div class="hint" id="hint"></div>
+  <div class="tabs">
+    <button class="sec" data-t="notes"></button>
+    <button class="sec" data-t="rem"></button>
+    <button class="sec" data-t="chars"></button>
+  </div>
+  <div class="panel" id="notes">
+    <div class="bar"><input id="noteTxt" autocomplete="off"><button class="mic" id="noteMic">🎤</button><button id="noteAdd">＋</button></div>
+    <div id="noteList"></div>
+  </div>
+  <div class="panel" id="rem"><div id="remList"></div></div>
+  <div class="panel" id="chars"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const LS=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- Languages ---------- */
+const LANGS={ar:{n:'العربية',v:'ar-EG'},en:{n:'English',v:'en-US'},fr:{n:'Français',v:'fr-FR'},es:{n:'Español',v:'es-ES'},de:{n:'Deutsch',v:'de-DE'},tr:{n:'Türkçe',v:'tr-TR'}};
+const T={
+ar:{ph:'اكتب أو اضغط الميكروفون…',notePh:'اكتب ملاحظة أو اضغط الميكروفون…',send:'إرسال',notes:'📝 الملاحظات',rem:'⏰ التذكيرات',chars:'🎭 الشخصيات',notif:'🔔 الإشعارات',empty:'لا يوجد شيء بعد',
+hint:'أمثلة: "سجل ملاحظة شراء فواتير" • "تم الملاحظة 1" • "ذكرني بعد 10 دقائق بالاتصال بالعميل" • "ابحث عن ضريبة القيمة المضافة"',
+hi:n=>`أهلًا! أنا ${n}. كيف أساعدك؟`,noted:t=>`سجلت الملاحظة: ${t}`,remset:(t,m)=>`تمام، سأذكرك بعد ${m} دقيقة: ${t}`,remfire:t=>`تذكير: ${t}`,
+searching:'أبحث لك…',nores:'لم أجد نتيجة. جرّب صياغة أخرى.',err:'تعذر الاتصال بالبحث.',nomic:'المتصفح لا يدعم التعرف على الصوت. استخدم Chrome.',
+listnotes:'ملاحظاتك:',nonotes:'لا توجد ملاحظات.',notifok:'تم تفعيل الإشعارات',
+marked:n=>`علّمت الملاحظة ${n} كمنفذة ✅`,nonum:'لم أجد هذه الملاحظة.',
+name:'الاسم',skin:'لون البشرة',hairc:'لون الشعر',outfit:'لون الملابس',bgc:'لون الخلفية',hs:'تسريحة الشعر',ot:'نوع الملابس',voice:'حدة الصوت',
+add:'＋ شخصية جديدة',del:'حذف الشخصية',newname:'شخصية جديدة',hs_long:'شعر طويل',hs_short:'شعر قصير',hs_bun:'كعكة',hs_none:'بدون شعر',ot_dress:'فستان',ot_pants:'بنطلون'},
+en:{ph:'Type or tap the mic…',notePh:'Type a note or tap the mic…',send:'Send',notes:'📝 Notes',rem:'⏰ Reminders',chars:'🎭 Characters',notif:'🔔 Notifications',empty:'Nothing yet',
+hint:'Try: "note buy invoices" • "done note 1" • "remind me in 10 minutes to call the client" • "search for VAT"',
+hi:n=>`Hi! I'm ${n}. How can I help?`,noted:t=>`Note saved: ${t}`,remset:(t,m)=>`Okay, I'll remind you in ${m} min: ${t}`,remfire:t=>`Reminder: ${t}`,
+searching:'Searching…',nores:'No result found. Try rephrasing.',err:'Search is unreachable.',nomic:'Speech recognition is not supported. Use Chrome.',
+listnotes:'Your notes:',nonotes:'No notes.',notifok:'Notifications enabled',
+marked:n=>`Note ${n} marked as done ✅`,nonum:'Note not found.',
+name:'Name',skin:'Skin color',hairc:'Hair color',outfit:'Outfit color',bgc:'Background',hs:'Hair style',ot:'Outfit',voice:'Voice pitch',
+add:'＋ New character',del:'Delete character',newname:'New character',hs_long:'Long hair',hs_short:'Short hair',hs_bun:'Bun',hs_none:'No hair',ot_dress:'Dress',ot_pants:'Pants'},
+fr:{ph:'Écrivez ou touchez le micro…',send:'Envoyer',notes:'📝 Notes',rem:'⏰ Rappels',chars:'🎭 Personnages',notif:'🔔 Notifications',
+hi:n=>`Bonjour ! Je suis ${n}. Comment puis-je aider ?`,noted:t=>`Note enregistrée : ${t}`,remset:(t,m)=>`D’accord, rappel dans ${m} min : ${t}`,remfire:t=>`Rappel : ${t}`,searching:'Je cherche…',nores:'Aucun résultat.'},
+es:{ph:'Escribe o toca el micrófono…',send:'Enviar',notes:'📝 Notas',rem:'⏰ Recordatorios',chars:'🎭 Personajes',notif:'🔔 Notificaciones',
+hi:n=>`¡Hola! Soy ${n}. ¿En qué te ayudo?`,noted:t=>`Nota guardada: ${t}`,remset:(t,m)=>`Vale, te lo recordaré en ${m} min: ${t}`,remfire:t=>`Recordatorio: ${t}`,searching:'Buscando…',nores:'Sin resultados.'}
+};
+const S=()=>Object.assign({},T.en,T[st.lang]||{});
+
+/* ---------- Characters (editable) ---------- */
+const DEFAULTS={
+ p1:{name:'نور',skin:'#f5cfa0',hair:'#3b2a20',outfit:'#0ea5e9',bg:'#38bdf8',hairStyle:'long',outfitType:'dress',pitch:1.25},
+ p2:{name:'سالم',skin:'#d9a36f',hair:'#1c1917',outfit:'#16a34a',bg:'#22c55e',hairStyle:'short',outfitType:'pants',pitch:.8},
+ p3:{name:'ياسمين',skin:'#e8b98a',hair:'#7c2d12',outfit:'#a855f7',bg:'#c084fc',hairStyle:'bun',outfitType:'dress',pitch:1.1}
+};
+const PERSONAS=LS('personas',null)||JSON.parse(JSON.stringify(DEFAULTS));
+const savePersonas=()=>save('personas',PERSONAS);
+
+function avatarSVG(p){
+ const P=PERSONAS[p];
+ const dress=P.outfitType==='dress';
+ let back='',front='';
+ if(P.hairStyle==='long')back=`<path d="M44 58 Q44 22 75 22 Q106 22 106 58 L112 118 L38 118Z" fill="${P.hair}"/>`;
+ if(P.hairStyle==='long')front=`<path d="M47 60 Q47 28 75 28 Q103 28 103 60 Q75 44 47 60Z" fill="${P.hair}"/>`;
+ if(P.hairStyle==='short')front=`<path d="M46 58 Q46 24 75 24 Q104 24 104 58 Q75 42 46 58Z" fill="${P.hair}"/>`;
+ if(P.hairStyle==='bun')front=`<circle cx="75" cy="18" r="11" fill="${P.hair}"/><path d="M46 58 Q46 26 75 26 Q104 26 104 58 Q75 42 46 58Z" fill="${P.hair}"/>`;
+ const legs=dress
+  ?`<rect x="59" y="150" width="12" height="52" rx="5" fill="${P.skin}"/><rect x="79" y="150" width="12" height="52" rx="5" fill="${P.skin}"/>`
+  :`<rect x="57" y="140" width="16" height="62" rx="6" fill="#334155"/><rect x="77" y="140" width="16" height="62" rx="6" fill="#334155"/>`;
+ const body=dress
+  ?`<path d="M56 100 Q75 94 94 100 L110 162 L40 162Z" fill="${P.outfit}"/>`
+  :`<rect x="53" y="98" width="44" height="52" rx="12" fill="${P.outfit}"/>`;
+ return `<svg viewBox="0 0 150 230" width="120" height="184">
+ <rect class="ring" x="3" y="3" width="144" height="224" rx="26" fill="${P.bg}33" stroke="${P.bg}" stroke-width="4"/>
+ ${back}
+ <rect x="38" y="102" width="12" height="46" rx="6" fill="${P.skin}"/><rect x="100" y="102" width="12" height="46" rx="6" fill="${P.skin}"/>
+ ${legs}
+ <ellipse cx="65" cy="206" rx="11" ry="5" fill="#1e1e1e"/><ellipse cx="85" cy="206" rx="11" ry="5" fill="#1e1e1e"/>
+ ${body}
+ <rect x="36" y="100" width="16" height="22" rx="7" fill="${P.outfit}"/><rect x="98" y="100" width="16" height="22" rx="7" fill="${P.outfit}"/>
+ <rect x="69" y="86" width="12" height="16" fill="${P.skin}"/>
+ <ellipse cx="75" cy="62" rx="28" ry="32" fill="${P.skin}"/>
+ ${front}
+ <circle cx="65" cy="62" r="3.2" fill="#0f172a"/><circle cx="85" cy="62" r="3.2" fill="#0f172a"/>
+ <ellipse class="mouth" cx="75" cy="78" rx="7" ry="3.5" fill="#7f1d1d"/>
+ </svg>`;
+}
+
+/* ---------- State ---------- */
+const st=Object.assign({lang:'ar',persona:'p1'},LS('st',{}));
+if(!PERSONAS[st.persona])st.persona=Object.keys(PERSONAS)[0];
+let notes=LS('notes',[]),rems=LS('rems',[]);
+const pn=p=>PERSONAS[p].name;
+
+function refreshAvatar(){
+ $('#av').innerHTML=avatarSVG(st.persona);
+ $('#pname').textContent=pn(st.persona);
+ $('#persona').innerHTML=Object.keys(PERSONAS).map(k=>`<option value="${k}" ${k===st.persona?'selected':''}>${esc(pn(k))}</option>`).join('');
+}
+function buildUI(){
+ const S_=S();
+ document.documentElement.lang=st.lang;
+ document.documentElement.dir=st.lang==='ar'?'rtl':'ltr';
+ $('#lang').innerHTML=Object.entries(LANGS).map(([k,v])=>`<option value="${k}" ${k===st.lang?'selected':''}>${v.n}</option>`).join('');
+ refreshAvatar();
+ $('#txt').placeholder=S_.ph;$('#noteTxt').placeholder=S_.notePh;$('#send').textContent=S_.send;$('#hint').textContent=S_.hint;
+ $('#notifBtn').textContent=S_.notif;
+ document.querySelector('[data-t=notes]').textContent=S_.notes;
+ document.querySelector('[data-t=rem]').textContent=S_.rem;
+ document.querySelector('[data-t=chars]').textContent=S_.chars;
+ renderPanels();renderChars();
+}
+
+/* ---------- Notes & reminders ---------- */
+function renderPanels(){
+ const S_=S();
+ $('#noteList').innerHTML=notes.length?notes.map((n,i)=>`<div class="item ${n.done?'done':''}"><button class="chk" onclick="togNote(${i})">${n.done?'✅':'⬜'}</button><div class="grow"><b>${i+1}.</b> ${esc(n.t)}<small>${new Date(n.d).toLocaleString()}</small></div><button class="x" onclick="delNote(${i})">✕</button></div>`).join(''):`<div class="hint">${S_.empty}</div>`;
+ $('#remList').innerHTML=rems.length?rems.map((r,i)=>`<div class="item"><div class="grow">${esc(r.t)}<small>${new Date(r.at).toLocaleString()}</small></div><button class="x" onclick="delRem(${i})">✕</button></div>`).join(''):`<div class="hint">${S_.empty}</div>`;
+}
+window.delNote=i=>{notes.splice(i,1);save('notes',notes);renderPanels()};
+window.togNote=i=>{notes[i].done=!notes[i].done;save('notes',notes);renderPanels()};
+window.delRem=i=>{rems.splice(i,1);save('rems',rems);renderPanels()};
+function addNote(t){t=t.trim();if(!t)return false;notes.unshift({t,d:Date.now(),done:false});save('notes',notes);renderPanels();return true}
+
+/* ---------- Character editor ---------- */
+function renderChars(){
+ const P=PERSONAS[st.persona],S_=S();
+ const opts=(list,pre,cur)=>list.map(h=>`<option value="${h}" ${h===cur?'selected':''}>${S_[pre+h]}</option>`).join('');
+ $('#chars').innerHTML=`<div class="form">
+ <label>${S_.name}<input type="text" id="e_name" value="${esc(P.name)}"></label>
+ <label>${S_.skin}<input type="color" id="e_skin" value="${P.skin}"></label>
+ <label>${S_.hairc}<input type="color" id="e_hair" value="${P.hair}"></label>
+ <label>${S_.hs}<select id="e_hairStyle">${opts(['long','short','bun','none'],'hs_',P.hairStyle)}</select></label>
+ <label>${S_.ot}<select id="e_outfitType">${opts(['dress','pants'],'ot_',P.outfitType)}</select></label>
+ <label>${S_.outfit}<input type="color" id="e_outfit" value="${P.outfit}"></label>
+ <label>${S_.bgc}<input type="color" id="e_bg" value="${P.bg}"></label>
+ <label>${S_.voice}<input type="range" id="e_pitch" min="0.5" max="1.6" step="0.05" value="${P.pitch}"></label>
+ <div class="row"><button id="addP">${S_.add}</button><button class="x" id="delP">${S_.del}</button></div></div>`;
+ ['name','skin','hair','outfit','bg','hairStyle','outfitType','pitch'].forEach(k=>{
+  const el=$('#e_'+k);
+  el.oninput=()=>{P[k]=k==='pitch'?parseFloat(el.value):el.value;savePersonas();refreshAvatar()};
+ });
+ $('#addP').onclick=()=>{const id='p'+Date.now();PERSONAS[id]=Object.assign({},DEFAULTS.p1,{name:S().newname});savePersonas();st.persona=id;save('st',st);buildUI()};
+ $('#delP').onclick=()=>{
+  if(Object.keys(PERSONAS).length<2)return;
+  delete PERSONAS[st.persona];savePersonas();st.persona=Object.keys(PERSONAS)[0];save('st',st);buildUI();
+ };
+}
+
+/* ---------- Chat & speech ---------- */
+function add(who,t){const d=document.createElement('div');d.className='m '+(who==='u'?'u':'a');d.textContent=t;$('#log').appendChild(d);$('#log').scrollTop=1e9}
+let voices=[];
+if('speechSynthesis' in window){voices=speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>{voices=speechSynthesis.getVoices()}}
+function say(t,silent){
+ add('a',t);
+ if(!('speechSynthesis' in window)||silent)return;
+ speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(t.slice(0,600));
+ const vl=LANGS[st.lang].v;u.lang=vl;
+ const v=voices.find(x=>x.lang.replace('_','-')===vl)||voices.find(x=>x.lang.startsWith(st.lang));
+ if(v)u.voice=v;
+ u.pitch=PERSONAS[st.persona].pitch;u.rate=1;
+ u.onstart=()=>$('#av').classList.add('speaking');
+ u.onend=u.onerror=()=>$('#av').classList.remove('speaking');
+ speechSynthesis.speak(u);
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null;
+function recognize(cb,btn){
+ if(!SR){say(S().nomic);return}
+ if(rec){rec.stop();return}
+ rec=new SR();rec.lang=LANGS[st.lang].v;rec.interimResults=false;
+ rec.onstart=()=>{$('#av').classList.add('listening');btn&&btn.classList.add('rec')};
+ rec.onresult=e=>cb(e.results[0][0].transcript);
+ rec.onend=rec.onerror=()=>{$('#av').classList.remove('listening');btn&&btn.classList.remove('rec');rec=null};
+ rec.start();
+}
+
+/* ---------- Intent handling ---------- */
+const AD='٠١٢٣٤٥٦٧٨٩';
+const norm=s=>s.replace(/[٠-٩]/g,d=>AD.indexOf(d)).trim();
+function unitMin(u){u=u.toLowerCase();
+ if(/^(ساع|hour|heure|hora|stunde|saat)/.test(u)||u==='h')return 60;
+ if(/^(ثاني|sec)/.test(u))return 1/60;
+ if(/^(يوم|day|jour|d[ií]a)/.test(u))return 1440;
+ return 1}
+function showTab(id){document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('on',x.id===id))}
+async function handle(raw){
+ const text=norm(raw);if(!text)return;
+ add('u',text);
+ let m;
+ // mark note done
+ if(m=text.match(/^(?:تم|تمت|نفذت|نفّذت|أنجزت|انجزت|done|complete|completed|terminé|hecho)\s*(?:الملاحظة|الملاحظه|ملاحظة|ملاحظه|note|nota)?\s*(?:رقم|number|no\.?|n°)?\s*(\d+)/i)){
+  const i=parseInt(m[1])-1;
+  if(notes[i]){notes[i].done=true;save('notes',notes);renderPanels();showTab('notes');return say(S().marked(i+1))}
+  return say(S().nonum);
+ }
+ // reminder
+ if(/(ذكرني|ذكّرني|remind me|rappelle-moi|rappelle moi|recuérdame|recuerdame)/i.test(text)){
+  const tm=text.match(/(?:بعد|in|dans|en)\s+(\d+(?:[.,]\d+)?)\s*(\S+)/i);
+  if(tm){
+   const mins=parseFloat(tm[1].replace(',','.'))*unitMin(tm[2]);
+   let task=text.replace(tm[0],'').replace(/(ذكرني|ذكّرني|remind me|rappelle-moi|rappelle moi|recuérdame|recuerdame)/i,'').replace(/^\s*(to|de|que|ب|أن)\s+/i,'').trim()||'⏰';
+   rems.push({t:task,at:Date.now()+mins*60000});save('rems',rems);renderPanels();
+   return say(S().remset(task,Math.round(mins*10)/10));
+  }
+ }
+ // list notes
+ if(/^(اعرض|عرض|show|list|montre|muestra).*(ملاحظات|notes|notas)/i.test(text)){
+  showTab('notes');
+  return say(notes.length?S().listnotes+'\n'+notes.map((n,i)=>`${i+1}. ${n.done?'✅':'⬜'} ${n.t}`).join('\n'):S().nonotes);
+ }
+ // note
+ if(m=text.match(/^(?:سجل|سجّل|دون|دوّن|احفظ|اكتب|note|save|write down|jot|note que|nota|anota|enregistre)\s*(?:لي)?\s*(?:ملاحظة|ملاحظه|note|nota)?\s*[:：]?\s*(.+)$/i)){
+  addNote(m[1]);return say(S().noted(m[1]));
+ }
+ // search
+ let q=text;
+ if(m=text.match(/^(?:ابحث(?:\s+لي)?(?:\s+عن)?|search(?:\s+for)?|look up|cherche|recherche|busca|buscar|من هو|ما هو|ماهي|what is|who is|qui est|qu'est-ce que|qu[ée] es|qui[eé]n es)\s*(.+)$/i))q=m[1];
+ say(S().searching,true);
+ try{
+  const l=st.lang;
+  const u=`https://${l}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exsentences=3`;
+  const r=await fetch(u);const j=await r.json();
+  const pages=j.query&&Object.values(j.query.pages);
+  if(pages&&pages[0]&&pages[0].extract){
+   say(pages[0].title+'\n'+pages[0].extract+'\n🔗 https://'+l+'.wikipedia.org/wiki/'+encodeURIComponent(pages[0].title.replace(/ /g,'_')));
+  }else say(S().nores+'\nhttps://www.google.com/search?q='+encodeURIComponent(q));
+ }catch(e){say(S().err+'\nhttps://www.google.com/search?q='+encodeURIComponent(q))}
+}
+
+/* ---------- Reminders engine ---------- */
+function notify(t){
+ const msg=S().remfire(t);
+ say(msg);
+ try{if('Notification' in window&&Notification.permission==='granted'){if(navigator.serviceWorker&&navigator.serviceWorker.controller){navigator.serviceWorker.ready.then(r=>r.showNotification(pn(st.persona),{body:msg,icon:'icon-192.png',vibrate:[200,100,200]}))}else{new Notification(pn(st.persona),{body:msg})}}}catch(e){}
+ try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}
+}
+setInterval(()=>{
+ const now=Date.now();let ch=false;
+ rems=rems.filter(r=>{if(r.at<=now){notify(r.t);ch=true;return false}return true});
+ if(ch){save('rems',rems);renderPanels()}
+},5000);
+
+/* ---------- Wiring ---------- */
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+ const p=document.getElementById(b.dataset.t);const was=p.classList.contains('on');
+ document.querySelectorAll('.panel').forEach(x=>x.classList.remove('on'));
+ if(!was)p.classList.add('on');
+});
+$('#lang').onchange=e=>{st.lang=e.target.value;save('st',st);buildUI();say(S().hi(pn(st.persona)))};
+$('#persona').onchange=e=>{st.persona=e.target.value;save('st',st);buildUI();say(S().hi(pn(st.persona)))};
+$('#mic').onclick=()=>recognize(handle,$('#mic'));
+$('#send').onclick=()=>{const v=$('#txt').value;$('#txt').value='';handle(v)};
+$('#txt').onkeydown=e=>{if(e.key==='Enter')$('#send').click()};
+// notes: dictate by voice (saved directly) or type
+$('#noteMic').onclick=()=>recognize(t=>{const x=norm(t);if(addNote(x))say(S().noted(x))},$('#noteMic'));
+$('#noteAdd').onclick=()=>{if(addNote($('#noteTxt').value))$('#noteTxt').value=''};
+$('#noteTxt').onkeydown=e=>{if(e.key==='Enter')$('#noteAdd').click()};
+$('#notifBtn').onclick=async()=>{
+ if(!('Notification' in window))return;
+ const p=await Notification.requestPermission();
+ if(p==='granted')say(S().notifok,true);
+};
+buildUI();
+add('a',S().hi(pn(st.persona)));
+if('serviceWorker' in navigator&&location.protocol!=='file:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+</script>
+</body>
+</html>
